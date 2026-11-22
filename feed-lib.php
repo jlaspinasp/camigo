@@ -188,6 +188,7 @@ function feed_text_html($text, $links = false) {
 //   title        headline (plain text, optional)    text_html    the post text, already safe HTML
 //   author       a row with username / first_name / last_name / photo (LEFT JOINed users)
 //   author_href  profile link, or '' for no link    actions      HTML shown at the right of the footer (optional)
+//   extra_html   HTML shown under the footer (optional; the club page puts the comments here)
 function feed_post_full($o) {
     $tile    = (string)($o['tile'] ?? '');
     $name    = (string)($o['name'] ?? '');
@@ -199,6 +200,7 @@ function feed_post_full($o) {
     $actions = (string)($o['actions'] ?? '');
     $domId   = (string)($o['dom_id'] ?? '');
     $extra   = (string)($o['class'] ?? '');
+    $more    = (string)($o['extra_html'] ?? '');   // optional block under the footer (comments)
     $linked  = (!user_gone($author) && $href !== '');
     ?>
     <article<?php if ($domId !== '') { ?> id="<?php echo e($domId); ?>"<?php } ?> class="hf hf-full<?php echo $extra !== '' ? ' ' . e($extra) : ''; ?>" data-type="post">
@@ -224,6 +226,7 @@ function feed_post_full($o) {
             <?php } ?>
             <?php echo $actions; ?>
         </div>
+        <?php echo $more; ?>
     </article>
     <?php
 }

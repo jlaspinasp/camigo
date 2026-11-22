@@ -540,7 +540,7 @@ function notify($conn, $userId, $type, $message, $link = null) {
 function notif_categories() {
     return array(
         'clubs' => array('Clubs', 'Invites, approvals, officer changes and announcements.',
-            array('club_approved','club_rejected','join_accepted','join_declined','club_invite','club_update','officer_promoted','officer_removed','removed')),
+            array('club_approved','club_rejected','join_accepted','join_declined','club_invite','club_update','club_comment','officer_promoted','officer_removed','removed')),
         'events' => array('Events', 'New events, changes, cancellations and reminders.',
             array('event_new','event_update','event_cancelled','event_reminder')),
         'projects' => array('Projects', 'Team updates, decisions on your applications and new projects.',
@@ -697,6 +697,7 @@ function notif_look($type) {
         case 'verify_request': return array('info', $userp);
         case 'club_invite':   return array('invite', $mail);
         case 'club_update':
+        case 'club_comment':
         case 'officer_removed': return array('info', $chat);
         case 'event_new':
         case 'event_update':  return array('info', $cal);
@@ -873,6 +874,7 @@ function club_delete_everything($conn, $cb, $by = 'an admin', $note = '', $excep
     db_run($conn, "DELETE FROM event_reminders WHERE event_id IN $evIn", "i", array($id));
     db_run($conn, "DELETE FROM event_rsvps WHERE event_id IN $evIn", "i", array($id));
     db_run($conn, "DELETE FROM events WHERE club_id = ?", "i", array($id));
+    db_run($conn, "DELETE FROM club_post_comments WHERE club_id = ?", "i", array($id));   // (comments need club-comments.sql)
     db_run($conn, "DELETE FROM club_posts WHERE club_id = ?", "i", array($id));
     db_run($conn, "DELETE FROM club_members WHERE club_id = ?", "i", array($id));
     db_run($conn, "UPDATE projects SET club_id = NULL WHERE club_id = ?", "i", array($id));   // projects stay, just no longer tied to a club

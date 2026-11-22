@@ -2784,7 +2784,7 @@ button.pf-pill { cursor: pointer; }
 }
 .pf-bubble-edit[hidden] { display: none; }
 .pf-bubble-edit > strong { font-family: var(--display); font-size: 15px; }
-.be-row { display: flex; gap: 8px; margin-top: 10px; }
+.be-row { display: flex; gap: 6px; margin-top: 6px; }
 .be-row input { height: 44px; }
 .be-row #be-emoji { flex: none; width: 56px; padding: 0; text-align: center; font-size: 22px; caret-color: transparent; cursor: pointer; }
 .be-row #be-text { flex: 1; min-width: 0; }
@@ -4242,3 +4242,57 @@ body:has(> .site-footer) > .site-footer { flex: none; }
 
 /* verified accounts: name fields are read-only */
 input.name-locked { color: var(--muted); background: #f3f4f6; cursor: not-allowed; }
+
+/* ---------- Comments under a club announcement ---------- */
+.cm { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cm[hidden] { display: none; }
+.cm-toggle[aria-expanded="true"] { color: var(--indigo); background: #f0f1fb; }
+.cm-count { min-width: 18px; padding: 1px 6px; border-radius: 999px; background: #eceefd; color: var(--indigo); font-size: 12px; font-weight: 600; line-height: 1.4; text-align: center; }
+
+.cm-item { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; }
+.cm-face { flex: none; display: block; }
+.cm-face .face { width: 30px; height: 30px; margin-left: 0; font-size: 11px; }
+.cm-main { flex: 1; min-width: 0; padding-right: 34px; }
+.cm-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; font-size: 13px; }
+.cm-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+a.cm-name:hover { text-decoration: underline; }
+.cm-head time { font-size: 12px; color: var(--muted); }
+.cm-text { margin: 2px 0 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.cm-text a { word-break: break-all; }
+
+.cm-del { position: absolute; top: 6px; right: 0; margin: 0; }
+.cm-del button {
+    display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+    border: none; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+    opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.cm-del svg { width: 15px; height: 15px; }
+.cm-item:hover .cm-del button, .cm-del button:focus-visible { opacity: 1; }
+.cm-del button:hover { color: #c93c3c; background: #fff1f1; }
+@media (hover: none) { .cm-del button { opacity: 1; } }
+
+.cm-form {
+    display: block; margin-top: 8px; padding: 10px 14px 8px;
+    border: 1px solid #7d8589; border-radius: 18px; background: var(--white);
+}
+.cm-form:focus-within { border-color: var(--indigo); }
+.cm-form textarea,
+.cm-form textarea:hover,
+.cm-form textarea:focus,
+.cm-form textarea:focus-visible {
+    display: block; width: 100%; min-height: 24px; max-height: 160px; padding: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; resize: vertical;
+    font-family: inherit; font-size: 14px; line-height: 1.4; color: var(--ink);
+}
+.cm-form textarea::placeholder { color: var(--muted); }
+.cm-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 6px; }
+.cm-actions button {
+    height: 30px; padding: 0 14px; border: none; border-radius: 999px;
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
+}
+.cm-cancel { color: #000; background: #eceef0; }
+.cm-cancel:hover { background: #dfe2e5; }
+.cm-send { color: #fff; background: var(--indigo); }
+.cm-send:hover { background: var(--indigo-dark); }
+.cm-hint { margin: 10px 0 0; font-size: 13px; color: var(--muted); }

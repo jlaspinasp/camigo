@@ -63,6 +63,13 @@ if ($club) {
     $annReady = ($cc && mysqli_num_rows($cc) > 0);
 }
 
+// has the comments upgrade (club-comments.sql) been run?
+$cmtReady = false;
+if ($club) {
+    $tc0 = mysqli_query($conn, "SHOW TABLES LIKE 'club_post_comments'");
+    $cmtReady = ($tc0 && mysqli_num_rows($tc0) > 0);
+}
+
 // validates the announcement form. Returns array(title|null, kind, visibility, body) or null (and sets $err)
 function ann_clean($post, &$err) {
     $title = trim(preg_replace('/\s+/u', ' ', (string)($post['title'] ?? '')));
@@ -209,6 +216,7 @@ if ($club && $_SERVER['REQUEST_METHOD'] === 'POST') {
             // owners can delete any announcement; officers only the ones they posted
             $r = db_run($conn, "DELETE FROM club_posts WHERE id = ? AND club_id = ? AND (? = 1 OR user_id = ?)", "iiii", array($pid, $cid, $isOwner ? 1 : 0, $me['id']));
             $gone = ($r['ok'] && $r['affected'] > 0);
+            if ($gone && $cmtReady) db_run($conn, "DELETE FROM club_post_comments WHERE post_id = ?", "i", array($pid));
             flash_set($gone ? "Announcement deleted." : ($isOwner ? "That announcement was already removed." : "You can only delete announcements you posted."), $gone ? "success" : "error");
 
         } else {
@@ -223,6 +231,74 @@ if ($club && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 db_run($conn, "UPDATE club_posts SET pinned = 0 WHERE club_id = ?", "i", array($cid));
                 db_run($conn, "UPDATE club_posts SET pinned = 1 WHERE id = ? AND club_id = ?", "ii", array($pid, $cid));
                 flash_set("Announcement pinned to the top.", "success");
+            }
+        }
+
+    } elseif (in_array($action, array('comment_add', 'comment_delete'), true)) {
+
+        $pid  = (int)($_POST['post_id'] ?? 0);
+        $hash = '&cm=' . $pid . '#post-' . $pid;   // back to that post (in place, not moved to the top), with its comments open
+
+        if (!$cmtReady) {
+            flash_set("Comments need a one-time upgrade. Run club-comments.sql in phpMyAdmin.", "error");
+
+        } elseif (!$club || $pid <= 0) {
+            flash_set("That announcement was removed.", "error");
+
+        } elseif ($action === 'comment_add') {
+            $body = trim(str_replace("\r\n", "\n", (string)($_POST['body'] ?? '')));
+            $body = preg_replace("/\n{3,}/", "\n\n", $body);
+            $pc = db_run($conn, "SELECT * FROM club_posts WHERE id = ? AND club_id = ? LIMIT 1", "ii", array($pid, $cid));
+            $pRow = $pc['rows'] ? $pc['rows'][0] : null;
+            $rl = db_run($conn, "SELECT COUNT(*) AS n FROM club_post_comments WHERE user_id = ? AND created_at > (NOW() - INTERVAL 1 HOUR)", "i", array($me['id']));
+
+            if (!$pRow) {
+                flash_set("That announcement was removed.", "error");
+            } elseif (!$isInside) {
+                flash_set("Only members of this club can comment.", "error");
+            } elseif ($body === '') {
+                flash_set("Write something first.", "error");
+            } elseif (str_len($body) > 500) {
+                flash_set("Comments can be up to 500 characters.", "error");
+            } elseif ($rl['ok'] && $rl['rows'] && (int)$rl['rows'][0]['n'] >= 20) {
+                flash_set("You've commented a lot in the last hour. Please wait a bit.", "error");
+            } else {
+                $ins = db_run($conn, "INSERT INTO club_post_comments (post_id, club_id, user_id, body) VALUES (?, ?, ?, ?)", "iiis", array($pid, $cid, $me['id'], $body));
+                if ($ins['ok']) {
+                    // tell the author of the announcement, and the people already talking in the thread
+                    $what  = (($pRow['title'] ?? '') !== '') ? '"' . $pRow['title'] . '"' : 'an announcement';
+                    $snip  = str_cut(preg_replace('/\s+/u', ' ', $body), 70);
+                    $link  = 'club?id=' . $cid . '&post=' . $pid . '#post-' . $pid;
+                    $told  = array((int)$me['id'] => true);
+                    $author = (int)($pRow['user_id'] ?? 0);
+                    if ($author > 0 && !isset($told[$author])) {
+                        $told[$author] = true;
+                        notify($conn, $author, 'club_comment', full_name($me) . ' commented on your announcement in ' . $club['name'] . ': ' . $snip, $link);
+                    }
+                    $others = db_run($conn, "SELECT DISTINCT user_id FROM club_post_comments WHERE post_id = ? AND user_id IS NOT NULL AND user_id <> ? LIMIT 30", "ii", array($pid, $me['id']));
+                    foreach ($others['rows'] as $o) {
+                        $ou = (int)$o['user_id'];
+                        if ($ou <= 0 || isset($told[$ou])) continue;
+                        $told[$ou] = true;
+                        notify($conn, $ou, 'club_comment', full_name($me) . ' also commented on ' . $what . ' in ' . $club['name'] . ': ' . $snip, $link);
+                    }
+                    flash_set("Comment posted.", "success");
+                } else {
+                    flash_set("Something went wrong. Please try again.", "error");
+                }
+            }
+
+        } else {
+            // comment_delete: its author, the club's owner and officers, or a site admin
+            $cmid = (int)($_POST['comment_id'] ?? 0);
+            $cr0 = db_run($conn, "SELECT user_id FROM club_post_comments WHERE id = ? AND post_id = ? AND club_id = ? LIMIT 1", "iii", array($cmid, $pid, $cid));
+            if (!$cr0['rows']) {
+                flash_set("That comment was already removed.", "error");
+            } elseif ((int)$cr0['rows'][0]['user_id'] !== (int)$me['id'] && !$isStaff && ($me['role'] ?? 'user') !== 'admin') {
+                flash_set("You can only delete your own comments.", "error");
+            } else {
+                db_run($conn, "DELETE FROM club_post_comments WHERE id = ? AND post_id = ? AND club_id = ?", "iii", array($cmid, $pid, $cid));
+                flash_set("Comment deleted.", "success");
             }
         }
 
@@ -268,8 +344,9 @@ if ($club) {
 }
 
 // ---- club updates (the news feed) ----
-$postLimit = !empty($_GET['more']) ? 30 : 5;
-$focusPost  = (int)($_GET['post'] ?? 0);   // a post opened from the dashboard or a notification: shown first, scrolled to the top
+$focusPost  = (int)($_GET['post'] ?? 0);   // a post opened from the dashboard or a notification: stays in its normal place, the page scrolls to it
+$openCm    = (int)($_GET['cm'] ?? 0);     // just commented: keep the post where it is, comments open
+$postLimit = !empty($_GET['more']) ? 30 : (($openCm > 0 || $focusPost > 0) ? 50 : 5);   // opened on a specific post: load enough that it's on the page, in its normal place
 $posts = array();
 $postsMore = false;
 $postsSetupMissing = false;
@@ -281,7 +358,7 @@ if ($club) {
                     u.username, u.first_name, u.last_name, u.photo, pm.role AS author_role" . vsel($conn) . "
              FROM club_posts p LEFT JOIN users u ON u.id = p.user_id
              LEFT JOIN club_members pm ON pm.club_id = p.club_id AND pm.user_id = p.user_id AND pm.status = 'active'
-             WHERE p.club_id = ? AND (p.visibility = 'public' OR 1 = ?) ORDER BY " . ($focusPost > 0 ? "(p.id = " . $focusPost . ") DESC, " : "") . "p.pinned DESC, p.id DESC LIMIT " . ($postLimit + 1),
+             WHERE p.club_id = ? AND (p.visibility = 'public' OR 1 = ?) ORDER BY p.pinned DESC, p.id DESC LIMIT " . ($postLimit + 1),
             "ii", array($cid, $canSeePrivate ? 1 : 0));
 
         // outsiders only learn that members-only announcements exist (no titles or text)
@@ -295,7 +372,7 @@ if ($club) {
                     u.username, u.first_name, u.last_name, u.photo, pm.role AS author_role" . vsel($conn) . "
              FROM club_posts p LEFT JOIN users u ON u.id = p.user_id
              LEFT JOIN club_members pm ON pm.club_id = p.club_id AND pm.user_id = p.user_id AND pm.status = 'active'
-             WHERE p.club_id = ? ORDER BY " . ($focusPost > 0 ? "(p.id = " . $focusPost . ") DESC, " : "") . "p.pinned DESC, p.id DESC LIMIT " . ($postLimit + 1),
+             WHERE p.club_id = ? ORDER BY p.pinned DESC, p.id DESC LIMIT " . ($postLimit + 1),
             "i", array($cid));
     }
     $postsSetupMissing = !$pr['ok'];
@@ -304,6 +381,20 @@ if ($club) {
         $postsMore = true;
         $posts = array_slice($posts, 0, $postLimit);
     }
+}
+
+// ---- comments for the posts on this page ----
+$commentsBy = array();
+if ($club && $cmtReady && $posts && !$postsSetupMissing) {
+    $pids = array();
+    foreach ($posts as $pp) $pids[] = (int)$pp['id'];
+    $cmr = db_run($conn,
+        "SELECT c.id, c.post_id, c.user_id, c.body, UNIX_TIMESTAMP(c.created_at) AS ts,
+                u.username, u.first_name, u.last_name, u.photo" . vsel($conn) . "
+         FROM club_post_comments c LEFT JOIN users u ON u.id = c.user_id
+         WHERE c.club_id = ? AND c.post_id IN (" . implode(',', $pids) . ") ORDER BY c.id ASC LIMIT 600",
+        "i", array($cid));
+    foreach ($cmr['rows'] as $cm) $commentsBy[(int)$cm['post_id']][] = $cm;
 }
 
 // ---- sidebar: who leads the club + a peek at the community ----
@@ -550,6 +641,35 @@ if ($club && $creator === '' && !empty($club['created_by'])) $creator = DELETED_
                     <p><?php echo $isStaff ? "Your first announcement will appear here for your club." : "When the club's owner or officers post news, you'll see it here."; ?></p>
                 </div>
             <?php } else { ?>
+                <script>
+                document.addEventListener("click", function (ev) {
+                    var c = ev.target.closest(".cm-cancel");
+                    if (c) {
+                        var f = c.closest(".cm-form");
+                        if (f) { var ta = f.querySelector("textarea"); ta.value = ""; ta.style.height = ""; ta.blur(); }
+                        var pn = c.closest(".cm");
+                        if (pn) {
+                            pn.setAttribute("hidden", "");
+                            var tg = document.querySelector('.cm-toggle[data-cm="' + pn.id + '"]');
+                            if (tg) tg.setAttribute("aria-expanded", "false");
+                        }
+                        return;
+                    }
+                    var b = ev.target.closest(".cm-toggle");
+                    if (!b) return;
+                    var panel = document.getElementById(b.getAttribute("data-cm"));
+                    if (!panel) return;
+                    var opening = panel.hasAttribute("hidden");
+                    if (opening) {
+                        panel.removeAttribute("hidden");
+                        var t = panel.querySelector("textarea");
+                        if (t) t.focus();
+                    } else {
+                        panel.setAttribute("hidden", "");
+                    }
+                    b.setAttribute("aria-expanded", opening ? "true" : "false");
+                });
+                </script>
                 <div class="hf-list hf-full-list">
                     <?php $feedKinds = feed_kinds(); foreach ($posts as $p) {
                         $isPinned = ((int)$p['pinned'] === 1);
@@ -571,9 +691,19 @@ if ($club && $creator === '' && !empty($club['created_by'])) $creator = DELETED_
                         if (!empty($p['edited'])) $meta[] = '<span class="hf-note">Edited</span>';
 
                         // pin / edit / delete for the club's staff, at the right of the card's footer
+                        $pid2   = (int)$p['id'];
+                        $clist  = $commentsBy[$pid2] ?? array();
+                        $cn     = count($clist);
+                        $cmOpen = ($focusPost === $pid2 || $openCm === $pid2);
                         ob_start();
-                        if ($isStaff) { ?>
+                        if ($isStaff || $cmtReady) { ?>
                                     <div class="ann-actions">
+                                        <?php if ($cmtReady) { ?>
+                                        <button type="button" class="cm-toggle" data-cm="cm-<?php echo $pid2; ?>" aria-controls="cm-<?php echo $pid2; ?>" aria-expanded="<?php echo $cmOpen ? 'true' : 'false'; ?>">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-8L6.5 20.5V16.5H5A1.5 1.5 0 013.5 15V6A1.5 1.5 0 015 4.5z"/></svg>Comment<?php if ($cn > 0) { ?><span class="cm-count"><?php echo $cn; ?></span><?php } ?>
+                                        </button>
+                                        <?php } ?>
+                                        <?php if ($isStaff) { ?>
                                         <form method="POST">
                                             <?php echo csrf_field(); ?>
                                             <input type="hidden" name="club_id" value="<?php echo (int)$club['id']; ?>">
@@ -602,9 +732,65 @@ if ($club && $creator === '' && !empty($club['created_by'])) $creator = DELETED_
                                             <button type="submit" name="action" value="delete_post" class="del"><?php echo event_icon('trash'); ?>Delete</button>
                                         </form>
                                         <?php } ?>
+                                        <?php } /* isStaff */ ?>
                                     </div>
                         <?php }
                         $actionsHtml = ob_get_clean();
+
+                        // comments under the post
+                        $commentsHtml = '';
+                        if ($cmtReady) {
+                            ob_start(); ?>
+                            <div class="cm" id="cm-<?php echo $pid2; ?>"<?php echo $cmOpen ? '' : ' hidden'; ?>>
+                                    <?php foreach ($clist as $cm) {
+                                        $cGone = user_gone($cm);
+                                        $cLink = $cGone ? '' : (($cm['username'] === $me['username']) ? 'profile' : 'profile?u=' . urlencode($cm['username']));
+                                        $cCan  = ((int)$cm['user_id'] === (int)$me['id']) || $isStaff || (($me['role'] ?? 'user') === 'admin');
+                                        $cFull = (new DateTime('@' . (int)$cm['ts']))->setTimezone(event_tz())->format('M j, Y \a\t g:i A');
+                                    ?>
+                                        <div class="cm-item" id="comment-<?php echo (int)$cm['id']; ?>">
+                                            <?php if ($cLink !== '') { ?>
+                                                <a class="cm-face" href="<?php echo e($cLink); ?>"><span class="faces"><span class="face"><?php echo avatar_inner($cm); ?></span></span></a>
+                                            <?php } else { ?>
+                                                <span class="cm-face"><span class="faces"><span class="face"><?php echo avatar_inner($cm); ?></span></span></span>
+                                            <?php } ?>
+                                            <div class="cm-main">
+                                                <div class="cm-head">
+                                                    <?php if ($cLink !== '') { ?><a class="cm-name" href="<?php echo e($cLink); ?>"><?php echo e(full_name($cm)); ?></a><?php echo verified_badge($cm); ?>
+                                                    <?php } else { ?><span class="cm-name"><?php echo e(full_name($cm)); ?></span><?php } ?>
+                                                    <time title="<?php echo e($cFull); ?>"><?php echo e(time_ago($cm['ts'])); ?></time>
+                                                </div>
+                                                <p class="cm-text"><?php echo feed_text_html($cm['body'], true); ?></p>
+                                            </div>
+                                            <?php if ($cCan) { ?>
+                                                <form method="POST" class="cm-del" data-confirm="This comment will be removed." data-confirm-title="Delete this comment?" data-confirm-ok="Delete" data-confirm-tone="danger" data-confirm-icon="trash">
+                                                    <?php echo csrf_field(); ?>
+                                                    <input type="hidden" name="club_id" value="<?php echo (int)$club['id']; ?>">
+                                                    <input type="hidden" name="post_id" value="<?php echo $pid2; ?>">
+                                                    <input type="hidden" name="comment_id" value="<?php echo (int)$cm['id']; ?>">
+                                                    <button type="submit" name="action" value="comment_delete" aria-label="Delete comment" title="Delete comment"><?php echo event_icon('trash'); ?></button>
+                                                </form>
+                                            <?php } ?>
+                                        </div>
+                                    <?php } ?>
+
+                                    <?php if ($isInside) { ?>
+                                        <form method="POST" class="cm-form">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="club_id" value="<?php echo (int)$club['id']; ?>">
+                                            <input type="hidden" name="post_id" value="<?php echo $pid2; ?>">
+                                            <textarea name="body" rows="1" maxlength="500" required placeholder="Write a comment..." aria-label="Write a comment"></textarea>
+                                            <div class="cm-actions">
+                                                <button type="button" class="cm-cancel">Cancel</button>
+                                                <button type="submit" name="action" value="comment_add" class="cm-send">Comment</button>
+                                            </div>
+                                        </form>
+                                    <?php } else { ?>
+                                        <p class="cm-hint"><?php echo $isPending ? 'Once the owner accepts your request, you can comment.' : 'Join this club to join the conversation.'; ?></p>
+                                    <?php } ?>
+                            </div>
+                            <?php $commentsHtml = ob_get_clean();
+                        }
 
                         feed_post_full(array(
                             'dom_id'      => 'post-' . (int)$p['id'],
@@ -617,6 +803,7 @@ if ($club && $creator === '' && !empty($club['created_by'])) $creator = DELETED_
                             'author'      => $p,
                             'author_href' => $plink,
                             'actions'     => $actionsHtml,
+                            'extra_html'  => $commentsHtml,
                         ));
                     } ?>
 
