@@ -105,10 +105,9 @@ if ($canSubmit && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send'])
 
             if ($r['ok']) {
                 // let the admins know
-                db_run($conn,
-                    "INSERT INTO notifications (user_id, type, message, link)
-                     SELECT id, 'verify_request', ?, 'admin-verifications' FROM users WHERE role = 'admin'",
-                    "s", array(str_cut(full_name($me) . ' asked to be verified.', 255)));
+                $newVerifyId = (int)mysqli_insert_id($conn);
+                notify_admins($conn, 'verify_request', full_name($me) . ' asked to be verified.',
+                    'admin-verifications' . ($newVerifyId > 0 ? '#v' . $newVerifyId : ''));
 
                 flash_set("Request sent. An admin will review it, and you'll get a notification when it's decided.", "success");
                 header("Location: verify-account");
@@ -139,7 +138,7 @@ $icCross  = '<path d="M6 6l12 12M18 6L6 18"/>';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Verify your account | Camigo</title>
+    <title>Camigo</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">

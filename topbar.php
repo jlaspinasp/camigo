@@ -43,4 +43,5 @@ if (!defined("CAMIGO_FOOTER_HOOK")) {
         <?php include("profile-menu.php"); ?>
     </div>
 </header>
+<?php reminders_tick($conn); // sends due event reminders without needing a cron service ?>
 <?php $rtUserId = $me['id']; include("realtime.php"); ?>

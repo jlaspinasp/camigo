@@ -1096,7 +1096,7 @@
     }
     function applyGroupName(gid, name, sys) {
         var c = findConvo("g", gid); if (c) c.name = name;
-        if (openIs("g", gid)) { S.open.name = name; if (el.head) replaceHead(); document.title = name + " | Messages | Camigo"; }
+        if (openIs("g", gid)) { S.open.name = name; if (el.head) replaceHead(); document.title = "Camigo"; }
         addSys(gid, sys); renderList();
     }
 

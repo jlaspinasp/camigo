@@ -291,6 +291,7 @@ input:focus {
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
 .btn-google {
+    position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center; gap: 10px;
     width: 100%; height: 46px;
     font-family: inherit; font-size: 14px; font-weight: 500;
@@ -301,10 +302,17 @@ input:focus {
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s;
 }
-.btn-google:hover { background: #fbfbfe; border-color: #c2c5e0; }
 .btn-google svg { width: 18px; height: 18px; }
 
-.google-wrap { display: flex; justify-content: center; min-height: 46px; }
+.google-wrap { position: relative; width: 100%; height: 46px; border-radius: 10px; overflow: hidden; }
+.google-wrap:hover .btn-google { background: #fbfbfe; border-color: #c2c5e0; }
+/* Google's real button sits on top, invisible, so clicks still start sign-in */
+.google-overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0.01; cursor: pointer;
+    transform-origin: center; transform: scaleY(1.15);
+}
 
 .switch { margin-top: 20px; text-align: center; font-size: 13px; color: var(--muted); }
 .switch .link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--indigo); cursor: pointer; }
@@ -831,7 +839,7 @@ a.chip:hover { text-decoration: none; background: #dfe2fb; }
 /* the unread dot sits outside the text flow, so marking read/unread never re-wraps the preview */
 .np-item, .n-row .notif { position: relative; }
 .np-item .u-dot, .n-row .notif .u-dot { position: absolute; right: 50px; margin: 0; }
-.np-item .u-dot { top: 18px; }
+.np-item .u-dot { top: 50%; margin-top: -4.5px; }   /* centered like the "..." button, so the dot lines up in every row */
 .n-row .notif .u-dot { top: 50%; margin-top: -4.5px; }
 
 /* ---------- RESPONSIVE ---------- */
@@ -3654,13 +3662,20 @@ body.cfm-lock { overflow: hidden; }
     }
 }
 
-/* dashboard: the page ends where the feed ends, and the rail fills the screen height,
-   so there is no white strip under the right-hand content at the bottom */
+/* dashboard: the rail is only as tall as what is in it (no stretched, mostly empty grey card);
+   it stays under the top bar while the feed scrolls */
 .main.home-page { padding-bottom: 0; }
 .main.home-page .hf-end { padding-bottom: 28px; }
-@media (min-width: 901px) {
-    .main.home-page .rail { min-height: calc(100vh - var(--topbar-h, 72px)); border-radius: 16px; }
-}
+.main.home-page .rail { align-content: start; border-radius: 16px; }
+
+/* rail empty state (e.g. "This week" with nothing scheduled) */
+.rail-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px 6px; text-align: center; }
+.rail-empty-ic { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 8px; border-radius: 50%; color: #6b747b; background: #e5e9ec; }
+.rail-empty-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rail-empty strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.rail-empty p { max-width: 26ch; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.rail-empty a { margin-top: 10px; padding: 7px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink); background: #e5e9ec; }
+.rail-empty a:hover { text-decoration: none; background: #dbdfe3; }
 
 
 /* dashboard posts: the whole card opens the post (or event); names, club and buttons keep their own links */

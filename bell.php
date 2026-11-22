@@ -38,24 +38,7 @@ if ($bellUser) {
                     <strong>You're all caught up</strong>
                     <span>New activity from your clubs, events and projects shows up here.</span>
                 </div>
-            <?php } else { foreach ($bellItems as $bi) {
-                $look = notif_look($bi['type']);
-                $isUnread = !(int)$bi['is_read'];
-            ?>
-                <div class="n-row" data-id="<?php echo (int)$bi['id']; ?>">
-                    <a href="notifications?open=<?php echo (int)$bi['id']; ?>" class="np-item<?php echo $isUnread ? ' unread' : ''; ?>">
-                        <span class="n-ic <?php echo e($look[0]); ?>">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><?php echo $look[1]; ?></svg>
-                        </span>
-                        <span class="n-text">
-                            <span class="n-msg"><?php echo e($bi['message']); ?></span>
-                            <span class="n-time"><?php echo e(time_ago($bi['ts'])); ?></span>
-                        </span>
-                        <?php if ($isUnread) { ?><span class="u-dot" aria-label="Unread"></span><?php } ?>
-                    </a>
-                    <?php include("notif-more.php"); ?>
-                </div>
-            <?php } } ?>
+            <?php } else { foreach ($bellItems as $bi) { echo notif_row_html($bi); } } ?>
         </div>
 
         <a href="notifications" class="np-foot">See all notifications</a>
@@ -174,6 +157,30 @@ if ($bellUser) {
         if (!menu.hidden) { var b = current && current.btn; closeMenu(); if (b) b.focus(); return; }
         if (!panel.hidden) { setOpen(false); btn.focus(); }
     });
+
+    // ---- live refresh: check for new notifications every 30 seconds (and when you come back to the tab) ----
+    var lastSig = null, polling = false;
+    function poll() {
+        if (polling || document.hidden) return;
+        polling = true;
+        fetch("notifications?poll=1", { credentials: "same-origin", cache: "no-store" })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                polling = false;
+                if (!d || !d.ok) return;
+                setBadge(d.unread);
+                if (lastSig !== null && d.sig !== lastSig && menu.hidden) {
+                    var list = panel.querySelector(".np-list");
+                    if (list) list.innerHTML = d.html || "";
+                    showEmpty();
+                }
+                lastSig = d.sig;
+            })
+            .catch(function () { polling = false; });
+    }
+    setInterval(poll, 30000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+    poll();
 
     readAll.addEventListener("click", function () {
         readAll.disabled = true;

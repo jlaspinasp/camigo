@@ -74,7 +74,7 @@ $initial = strtoupper(substr($first, 0, 1));
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Dashboard | Camigo</title>
+    <title>Camigo</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -312,7 +312,12 @@ $initial = strtoupper(substr($first, 0, 1));
                         <a href="events">All events</a>
                     </div>
                     <?php if (!$week) { ?>
-                        <p class="empty">Nothing scheduled in the next 7 days.</p>
+                        <div class="rail-empty">
+                            <span class="rail-empty-ic"><?php echo event_icon('calendar'); ?></span>
+                            <strong>Nothing this week</strong>
+                            <p>Events from your clubs will show up here when they're scheduled.</p>
+                            <a href="events">Browse events</a>
+                        </div>
                     <?php } else { ?>
                         <div class="wk-list">
                         <?php foreach ($week as $day) {

@@ -30,6 +30,11 @@ function db_run($conn, $sql, $types = "", $params = array()) {
     $out['ok'] = mysqli_stmt_execute($stmt);
     $out['errno'] = mysqli_stmt_errno($stmt);
 
+    // a notification that can't be saved should never fail silently
+    if (!$out['ok'] && stripos($sql, 'INTO notifications') !== false) {
+        error_log("Notification insert failed (" . $out['errno'] . "): " . mysqli_stmt_error($stmt));
+    }
+
     if ($out['ok']) {
         $res = mysqli_stmt_get_result($stmt);
         if ($res) {
@@ -525,18 +530,21 @@ function notify($conn, $userId, $type, $message, $link = null) {
     $r = db_run($conn,
         "INSERT INTO notifications (user_id, type, message, link) SELECT id, ?, ?, ? FROM users WHERE id = ?",
         "sssi", array($type, str_cut($message, 255), $link, (int)$userId));
+    if (!$r['ok']) error_log("notify() failed for user " . (int)$userId . " type '" . $type . "' (errno " . $r['errno'] . ")");
     return $r['ok'];
 }
 
-// Notification categories people can switch off (label, description, types inside it)
+// Notification categories people can switch off (label, description, types inside it).
+// Deliberately NOT in any category, so they can't be muted: join_request, project_apply (someone is
+// waiting on an owner's answer), and verify_*, club_request (admin work and account status).
 function notif_categories() {
     return array(
-        'clubs' => array('Clubs', 'Join requests, invites, approvals and officer changes.',
-            array('club_approved','club_rejected','join_request','join_accepted','join_declined','club_invite','club_update','officer_promoted','officer_removed','removed')),
+        'clubs' => array('Clubs', 'Invites, approvals, officer changes and announcements.',
+            array('club_approved','club_rejected','join_accepted','join_declined','club_invite','club_update','officer_promoted','officer_removed','removed')),
         'events' => array('Events', 'New events, changes, cancellations and reminders.',
             array('event_new','event_update','event_cancelled','event_reminder')),
-        'projects' => array('Projects', 'Applications, team updates and new projects.',
-            array('project_new','project_update','project_apply','project_accepted','project_declined','project_removed')),
+        'projects' => array('Projects', 'Team updates, decisions on your applications and new projects.',
+            array('project_new','project_update','project_accepted','project_declined','project_removed')),
     );
 }
 
@@ -606,6 +614,62 @@ function time_ago($ts) {
     return date('M j, Y', (int)$ts);
 }
 
+// One notification row (used by the bell dropdown and by the live refresh).
+function notif_row_html($bi) {
+    $look = notif_look($bi['type']);
+    $isUnread = !(int)$bi['is_read'];
+    ob_start(); ?>
+                <div class="n-row" data-id="<?php echo (int)$bi['id']; ?>">
+                    <a href="notifications?open=<?php echo (int)$bi['id']; ?>" class="np-item<?php echo $isUnread ? ' unread' : ''; ?>">
+                        <span class="n-ic <?php echo e($look[0]); ?>">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><?php echo $look[1]; ?></svg>
+                        </span>
+                        <span class="n-text">
+                            <span class="n-msg"><?php echo e($bi['message']); ?></span>
+                            <span class="n-time"><?php echo e(time_ago($bi['ts'])); ?></span>
+                        </span>
+                        <?php if ($isUnread) { ?><span class="u-dot" aria-label="Unread"></span><?php } ?>
+                    </a>
+                    <?php include(__DIR__ . "/notif-more.php"); ?>
+                </div>
+<?php
+    return ob_get_clean();
+}
+
+// Tells every admin that something is waiting for them. $link carries the item (e.g. admin-clubs#c12)
+// so notif_resolve() can clear it once somebody handles it.
+function notify_admins($conn, $type, $message, $link) {
+    $r = db_run($conn,
+        "INSERT INTO notifications (user_id, type, message, link) SELECT id, ?, ?, ? FROM users WHERE role = 'admin'",
+        "sss", array($type, str_cut($message, 255), $link));
+    return $r['ok'];
+}
+
+// Marks an admin-queue notification as read for every admin once the item has been handled by one of them.
+function notif_resolve($conn, $type, $link) {
+    db_run($conn, "UPDATE notifications SET is_read = 1 WHERE type = ? AND link = ? AND is_read = 0", "ss", array($type, $link));
+}
+
+// Event reminders without a cron service: any page load can run them, at most once every 10 minutes.
+// (An outside cron calling send-reminders.php still works and is more punctual; the two never double-send.)
+function reminders_tick($conn) {
+    $dir = __DIR__ . '/private';
+    $file = (is_dir($dir) && is_writable($dir)) ? $dir . '/.reminders-last' : sys_get_temp_dir() . '/camigo-reminders-last';
+    $last = @filemtime($file);
+    if ($last !== false && (time() - $last) < 600) return;
+    if (!@touch($file)) return;   // can't keep a timestamp: don't run on every page load
+    $lvl = ob_get_level();
+    try {
+        if (!defined('REMINDERS_INLINE')) define('REMINDERS_INLINE', true);
+        ob_start();
+        (function () use ($conn) { include(__DIR__ . '/send-reminders.php'); })();
+        while (ob_get_level() > $lvl) ob_end_clean();
+    } catch (Throwable $t) {
+        while (ob_get_level() > $lvl) ob_end_clean();
+        error_log("Inline reminders failed: " . $t->getMessage());
+    }
+}
+
 // style + icon for each kind of notification
 function notif_look($type) {
     $check = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
@@ -629,6 +693,7 @@ function notif_look($type) {
         case 'verify_rejected':
         case 'verify_revoked': return array('bad', $cross);
         case 'join_request':
+        case 'club_request':
         case 'verify_request': return array('info', $userp);
         case 'club_invite':   return array('invite', $mail);
         case 'club_update':

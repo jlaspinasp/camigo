@@ -8,23 +8,31 @@
 //     nudge - the day before, to club members who haven't RSVP'd (only for people who chose "going + my clubs")
 // It is safe to run as often as you like.
 
-require(__DIR__ . "/db.php");
-require(__DIR__ . "/auth.php");
-require(__DIR__ . "/events-lib.php");
+// REMINDERS_INLINE: auth.php's reminders_tick() runs this file from inside a normal page load
+// (no cron service needed). Then the page already has the database and libraries, and there is no key check.
+$__inline = defined('REMINDERS_INLINE');
+
+if (!$__inline) {
+    require(__DIR__ . "/db.php");
+    require(__DIR__ . "/auth.php");
+}
+require_once(__DIR__ . "/events-lib.php");
 if (is_file(__DIR__ . '/cron_config.php')) {
     require_once __DIR__ . '/cron_config.php';
 }
 
-header('Content-Type: text/plain; charset=utf-8');
-header('Cache-Control: no-store');
-header('X-Robots-Tag: noindex');
+if (!$__inline) {
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+}
 
-if (PHP_SAPI !== 'cli') {
+if (!$__inline && PHP_SAPI !== 'cli') {
     $given = (string)($_GET['key'] ?? '');
     if (!defined('CRON_KEY') || CRON_KEY === '' || !hash_equals(CRON_KEY, $given)) {
         http_response_code(403);
         echo "Forbidden\n";
-        exit();
+        return;
     }
 }
 
@@ -32,7 +40,7 @@ if (PHP_SAPI !== 'cli') {
 $t = mysqli_query($conn, "SHOW TABLES LIKE 'event_reminders'");
 if (!$t || mysqli_num_rows($t) === 0) {
     echo "Not set up: run event-reminders.sql in phpMyAdmin first.\n";
-    exit();
+    return;
 }
 
 $c = mysqli_query($conn, "SHOW COLUMNS FROM users LIKE 'reminder_pref'");
@@ -109,7 +117,7 @@ $ev = db_run($conn,
 
 if (!$ev['ok']) {
     echo "Couldn't read events. Have events.sql and the other event upgrades been run?\n";
-    exit();
+    return;
 }
 
 $sent = array('day' => 0, 'hour' => 0, 'nudge' => 0);

@@ -98,6 +98,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready) {
         }
     }
 
+    // the "asked to be verified" alert is done for every admin once one of them decides
+    if ($id > 0 && in_array($action, array('approve', 'reject'), true) && csrf_ok()) {
+        notif_resolve($conn, 'verify_request', 'admin-verifications#v' . $id);
+    }
+
     // go back to the page the admin was on (only our own admin pages are allowed)
     $back = (string)($_POST['back'] ?? '');
     $dest = preg_match('/^admin-(verifications|verified)(\?[A-Za-z0-9=&%_.+\-]*)?$/', $back) ? $back : 'admin-verifications';
@@ -135,7 +140,7 @@ $adminActive = 'verifications';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Verifications | Camigo</title>
+    <title>Camigo</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">

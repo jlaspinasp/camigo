@@ -105,6 +105,11 @@ if (isset($_POST['create'])) {
             }
 
             if ($r['ok']) {
+                $newClubId = (int)mysqli_insert_id($conn);
+                // let the admins know a request is waiting
+                notify_admins($conn, 'club_request',
+                    full_name($me) . ' requested a new club: ' . $name,
+                    'admin-clubs' . ($newClubId > 0 ? '#c' . $newClubId : ''));
                 flash_set("Your club request was sent. An admin will review it soon.", "success");
                 header("Location: create-club");
                 exit();
@@ -154,7 +159,7 @@ $initial = strtoupper(substr($me['first_name'], 0, 1));
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Create a club | Camigo</title>
+    <title>Camigo</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">

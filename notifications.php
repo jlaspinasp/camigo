@@ -5,6 +5,25 @@ require("auth.php");
 
 $me = require_user_row($conn);
 
+// ---- live refresh for the bell (ajax): unread count + the latest rows ----
+if (isset($_GET['poll'])) {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    $pm = notif_mute_sql($conn, $me['id']);
+    $pr = db_run($conn,
+        "SELECT id, type, message, is_read, UNIX_TIMESTAMP(created_at) AS ts
+         FROM notifications WHERE user_id = ?" . $pm[0] . " ORDER BY id DESC LIMIT 8",
+        "i" . $pm[1], array_merge(array($me['id']), $pm[2]));
+    $html = '';
+    $sig = array();
+    foreach ($pr['rows'] as $bi) {
+        $html .= notif_row_html($bi);
+        $sig[] = $bi['id'] . ':' . $bi['is_read'];
+    }
+    echo json_encode(array('ok' => (bool)$pr['ok'], 'unread' => unread_count($conn, $me['id']), 'sig' => md5(implode(',', $sig)), 'html' => $html));
+    exit();
+}
+
 // ---- open one notification: mark it read, then go to its page ----
 if (isset($_GET['open'])) {
     $nid = (int)$_GET['open'];
@@ -67,7 +86,7 @@ foreach ($items as $it) { if (!(int)$it['is_read']) $unreadHere++; }
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Notifications | Camigo</title>
+    <title>Camigo</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
