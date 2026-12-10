@@ -228,7 +228,8 @@ if ($p) {
          FROM project_updates up LEFT JOIN users u ON u.id = up.user_id
          WHERE up.project_id = ? ORDER BY up.id DESC LIMIT " . ($updLimit + 1),
         "i", array($pid));
-    $updates = $ur['rows'];
+    // progress updates are for the team only: don't keep them for anyone else
+    $updates = ($isOwner || $isMember) ? $ur['rows'] : array();
     $updatesMore = count($updates) > $updLimit;   // one extra row tells us there are older ones
     $updates = array_slice($updates, 0, $updLimit);
 }
@@ -506,6 +507,7 @@ $profileLink = function ($row) use ($me) {
                     </div>
                 </section>
 
+                <?php if ($canPost) { // owner and team members only ?>
                 <section class="panel hf-flat" id="updates">
                     <h2>Progress updates</h2>
 
@@ -564,6 +566,7 @@ $profileLink = function ($row) use ($me) {
                         <?php } ?>
                     <?php } ?>
                 </section>
+                <?php } ?>
             </div>
 
             <aside class="ev-side">

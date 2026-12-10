@@ -24,10 +24,15 @@ if (!$urow) {
 $PAGE   = 10;
 $offset = isset($_GET['offset']) ? max(0, min(1000, (int)$_GET['offset'])) : 0;
 $type   = isset($_GET['type']) ? $_GET['type'] : 'all';
-if ($type !== 'post' && $type !== 'event') $type = 'all';
+if ($type !== 'post' && $type !== 'event' && $type !== 'club' && $type !== 'mine') $type = 'all';
 
 // ask for one extra so we know whether another page exists
-$items = club_feed($conn, $urow['id'], $PAGE + 1, $offset, $type);
+if ($type === 'mine') {
+    // "My clubs": only their own clubs' announcements and events
+    $items = user_has_clubs($conn, $urow['id']) ? club_feed($conn, $urow['id'], $PAGE + 1, $offset, 'all') : array();
+} else {
+    $items = campus_feed($conn, $urow['id'], $PAGE + 1, $offset, $type);
+}
 $more  = (count($items) > $PAGE);
 $items = array_slice($items, 0, $PAGE);
 

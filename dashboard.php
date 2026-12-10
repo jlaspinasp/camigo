@@ -53,13 +53,15 @@ if ($urow) {
         $discover = array_values(array_filter($discover, function ($dc) use ($featured) { return (int)$dc['id'] !== (int)$featured['id']; }));
     }
 
-    if ($myClubs) {
-        $feed = club_feed($conn, $urow['id'], 11);   // one extra tells us whether to keep loading on scroll
-        $feedMore = (count($feed) > 10);
-        $feed = array_slice($feed, 0, 10);
-    }
+    // everyone gets the same campus feed; the "My clubs" tab narrows it to their own clubs
+    $feed = campus_feed($conn, $urow['id'], 11);   // one extra tells us whether to keep loading on scroll
+    $feedMore = (count($feed) > 10);
+    $feed = array_slice($feed, 0, 10);
 }
 $clubCount = count($myClubs);
+$noClubs = ($clubCount === 0);
+$gsSteps = $urow ? getting_started_steps($conn, $urow) : array();   // first-steps checklist (hidden once all done)
+$suggest = ($noClubs && $urow) ? suggest_clubs($conn, $urow['id'], 20) : array();   // inline "Join" cards while they have no club
 $hasRail = ($clubCount > 0 || $week || $requests || $discover || $freshProjects || $featured);
 
 $flash = flash_get();
@@ -112,41 +114,31 @@ $initial = strtoupper(substr($first, 0, 1));
 
     <section class="hero hero-slim">
         <h1>Welcome, <?php echo htmlspecialchars($first); ?>.</h1>
-        <p><?php echo $clubCount > 0 ? "Here's what's new across your clubs." : "Join a club to start seeing its announcements and events right here."; ?></p>
+        <p><?php echo $clubCount > 0 ? "Here's what's happening on campus and in your clubs." : "Here's what's happening on campus. Join a club to get its updates too."; ?></p>
     </section>
 
     <div class="home-grid<?php echo $hasRail ? '' : ' no-rail'; ?>">
         <section class="home-main">
+            <?php if ($gsSteps) { render_getting_started($gsSteps); } ?>
             <div class="home-feed-head">
-                <h2 class="section-title" style="margin:0">From your clubs</h2>
-                <?php if ($feed) { ?>
-                    <div class="hf-filter" role="tablist" aria-label="Filter the feed">
-                        <button type="button" class="on" data-filter="all">All</button>
-                        <button type="button" data-filter="post">Announcements</button>
-                        <button type="button" data-filter="event">Events</button>
-                    </div>
-                <?php } ?>
+                <h2 class="section-title" style="margin:0">Campus feed</h2>
+                <div class="hf-filter" role="tablist" aria-label="Filter the feed">
+                    <button type="button" class="on" data-filter="all">All</button>
+                    <button type="button" data-filter="mine">My clubs</button>
+                    <button type="button" data-filter="post">Announcements</button>
+                    <button type="button" data-filter="event">Events</button>
+                </div>
             </div>
 
-            <?php if (!$clubCount) { ?>
-                <section class="panel center hf-empty" style="margin-top:0">
-                    <h2>Your feed starts with a club</h2>
-                    <p class="empty">Join a club and its announcements and events will show up here, including the members-only ones.</p>
-                    <p style="margin-top:18px"><a href="clubs" class="btn-sm btn-dark">Browse clubs</a></p>
-                </section>
-            <?php } elseif (!$feed) { ?>
-                <section class="panel center hf-empty" style="margin-top:0">
-                    <h2>You're all caught up</h2>
-                    <p class="empty">New announcements and events from your clubs will appear here.</p>
-                </section>
-            <?php } else { ?>
-                <div class="hf-list" id="hfList">
-                    <?php foreach ($feed as $it) { render_feed_item($it); } ?>
-                </div>
-                <p class="empty hf-none" id="hfNone" hidden>Nothing of that kind yet.</p>
-                <div class="hf-end" id="hfEnd" aria-live="polite"></div>
+            <?php if ($noClubs && $suggest) { render_club_suggestions($suggest); } ?>
+
+            <div class="hf-list" id="hfList">
+                <?php foreach ($feed as $it) { render_feed_item($it); } ?>
+            </div>
+            <p class="empty hf-none" id="hfNone"<?php echo $feed ? ' hidden' : ''; ?>>Nothing on campus yet. Check back soon.</p>
+            <div class="hf-end" id="hfEnd" aria-live="polite"></div>
                 <script>
-                // "Show older announcements" loads the next 10 posts; the tabs reload from the server
+                // "Show more" loads the next 10 posts; the tabs reload from the server
                 (function () {
                     var list = document.getElementById("hfList"),
                         none = document.getElementById("hfNone"),
@@ -154,13 +146,26 @@ $initial = strtoupper(substr($first, 0, 1));
                         btns = document.querySelectorAll("[data-filter]"),
                         offset = list.querySelectorAll(".hf").length,
                         type = "all", done = <?php echo $feedMore ? 'false' : 'true'; ?>,
+                        hasClubs = <?php echo $clubCount > 0 ? 'true' : 'false'; ?>,
                         loading = false, gen = 0;
+
+                    // what to say when a tab has nothing in it
+                    function emptyText() {
+                        if (type === "mine") {
+                            return hasClubs
+                                ? "Nothing from your clubs yet. New announcements and events will show up here."
+                                : 'You haven\u2019t joined a club yet. Join one and its announcements and events will show up here. <a href="clubs">Browse clubs</a>';
+                        }
+                        if (type === "post") return "No announcements yet.";
+                        if (type === "event") return "No upcoming events yet.";
+                        return "Nothing on campus yet. Check back soon.";
+                    }
 
                     function status() {
                         if (loading) { end.textContent = "Loading…"; return; }
                         if (done) { end.textContent = offset > 0 ? "You're all caught up" : ""; return; }
                         end.innerHTML = offset > 0
-                            ? '<a href="#" class="hf-older">Show older ' + (type === "event" ? "events" : "announcements") + '</a>'
+                            ? '<a href="#" class="hf-older">Show more ' + (type === "event" ? "events" : (type === "post" ? "announcements" : (type === "mine" ? "from your clubs" : ""))) + '</a>'
                             : "";
                     }
 
@@ -177,6 +182,7 @@ $initial = strtoupper(substr($first, 0, 1));
                                 offset += list.querySelectorAll(".hf").length - before;
                                 done = !d.more || list.querySelectorAll(".hf").length === before;
                                 loading = false;
+                                none.innerHTML = emptyText();
                                 none.hidden = offset > 0;
                                 status();
                             })
@@ -207,7 +213,6 @@ $initial = strtoupper(substr($first, 0, 1));
                     status();
                 })();
                 </script>
-            <?php } ?>
         </section>
 
         <?php if ($hasRail) { ?>
@@ -379,6 +384,122 @@ $initial = strtoupper(substr($first, 0, 1));
     set();
     window.addEventListener("resize", set);
     window.addEventListener("load", set);
+})();
+
+// "Get started": Hide collapses the card to a slim "Get started · 1 of 4 · Show" bar (remembered in this
+// browser); Show brings the full checklist back, so it can always be reopened
+(function () {
+    var box = document.getElementById("gettingStarted");
+    if (!box) return;
+    var full = document.getElementById("gsFull");
+    var mini = document.getElementById("gsMini");
+    var KEY = "gs-collapsed";
+    function set(collapsed, remember) {
+        full.hidden = collapsed;
+        mini.hidden = !collapsed;
+        box.classList.toggle("is-collapsed", collapsed);
+        if (remember) { try { localStorage.setItem(KEY, collapsed ? "1" : "0"); } catch (e) {} }
+    }
+    try {
+        // anyone who hid it under the old behaviour ("gs-hidden") gets the slim bar rather than nothing
+        if (localStorage.getItem(KEY) === "1" || localStorage.getItem("gs-hidden") === "1") {
+            localStorage.removeItem("gs-hidden");
+            localStorage.setItem(KEY, "1");
+            set(true, false);
+        }
+    } catch (e) {}
+    document.getElementById("gsHide").addEventListener("click", function () {
+        set(true, true);
+        document.getElementById("gsShow").focus();
+    });
+    document.getElementById("gsShow").addEventListener("click", function () {
+        set(false, true);
+        document.getElementById("gsHide").focus();
+    });
+})();
+
+// "Clubs to join": one tap sends the join request in place; the card flips to "Requested" and the page stays put
+(function () {
+    var box = document.getElementById("clubSuggest");
+    if (!box) return;
+    var note = document.getElementById("csNote");
+
+    function done(btn, label) {
+        btn.textContent = label;
+        btn.disabled = true;
+        btn.classList.remove("btn-dark");
+        btn.classList.add("going");
+        btn.closest(".cs-card").classList.add("is-sent");
+    }
+
+    box.addEventListener("submit", function (e) {
+        var form = e.target;
+        if (!form.classList || !form.classList.contains("cs-card") || !window.fetch) return;   // no fetch: normal form post
+        e.preventDefault();
+        var btn = form.querySelector(".cs-join");
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = "Joining\u2026";
+        fetch("join-club", { method: "POST", body: new FormData(form), credentials: "same-origin" })
+            .then(function (r) { return r.json().then(function (d) { return d; }); })
+            .then(function (d) {
+                if (d.ok) {
+                    done(btn, "Requested");
+                    note.textContent = d.message;
+                } else {
+                    btn.disabled = false; btn.textContent = "Join";
+                    note.textContent = d.message || "Couldn\u2019t send that request. Please try again.";
+                }
+            })
+            .catch(function () {
+                btn.disabled = false; btn.textContent = "Join";
+                note.textContent = "Couldn\u2019t send that request. Check your connection and try again.";
+            });
+    });
+})();
+
+// "Clubs to join" row: touch swipes natively; this adds the arrows and click-and-drag for a mouse
+(function () {
+    var box = document.getElementById("clubSuggest");
+    if (!box || !window.PointerEvent) return;
+    var row = box.querySelector(".cs-row"), nav = box.querySelector(".cs-nav"),
+        arrows = nav.querySelectorAll("button"),
+        startX = 0, startLeft = 0, down = false, dragged = false;
+
+    function update() {
+        var max = row.scrollWidth - row.clientWidth;
+        nav.hidden = max <= 4;
+        arrows[0].disabled = row.scrollLeft <= 4;
+        arrows[1].disabled = row.scrollLeft >= max - 4;
+    }
+    nav.addEventListener("click", function (e) {
+        var b = e.target.closest("button");
+        if (b) row.scrollBy({ left: Number(b.getAttribute("data-dir")) * row.clientWidth, behavior: "smooth" });
+    });
+
+    row.addEventListener("pointerdown", function (e) {
+        dragged = false;
+        if (e.pointerType !== "mouse" || e.button !== 0) return;
+        down = true; startX = e.clientX; startLeft = row.scrollLeft;
+    });
+    window.addEventListener("pointermove", function (e) {
+        if (!down) return;
+        var dx = e.clientX - startX;
+        if (Math.abs(dx) > 5) { dragged = true; row.classList.add("is-dragging"); }
+        if (dragged) row.scrollLeft = startLeft - dx;
+    });
+    function release() { down = false; row.classList.remove("is-dragging"); }
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    // letting go after a drag must not open a club or press Join
+    row.addEventListener("click", function (e) {
+        if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
+    }, true);
+    row.addEventListener("dragstart", function (e) { e.preventDefault(); });
+
+    row.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    update();
 })();
 
 // "Needs your attention": Accept / Decline reloads the page, so remember the scroll and put it back
